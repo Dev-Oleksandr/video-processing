@@ -1,0 +1,96 @@
+version: '3.8'
+
+services:
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=admin
+      - RABBITMQ_DEFAULT_PASS=admin123
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672
+      - UPLOAD_DIR=/app/uploads
+    volumes:
+      - shared-uploads:/app/uploads
+      - shared-outputs:/app/outputs
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  video-processor:
+    build:
+      context: ./video-processor
+      dockerfile: Dockerfile
+    environment:
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672
+      - UPLOAD_DIR=/app/uploads
+      - OUTPUT_DIR=/app/outputs
+    volumes:
+      - shared-uploads:/app/uploads
+      - shared-outputs:/app/outputs
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    deploy:
+      replicas: 2
+
+  ai-transcription:
+    build:
+      context: ./ai-transcription
+      dockerfile: Dockerfile
+    environment:
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672
+      - OUTPUT_DIR=/app/outputs
+    volumes:
+      - shared-outputs:/app/outputs
+      - ./models:/app/models
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  storage-service:
+    build:
+      context: ./storage-service
+      dockerfile: Dockerfile
+    environment:
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672
+      - UPLOAD_DIR=/app/uploads
+      - OUTPUT_DIR=/app/outputs
+    volumes:
+      - shared-uploads:/app/uploads
+      - shared-outputs:/app/outputs
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+volumes:
+  shared-uploads:
+  shared-outputs:
+
+networks:
+  microservices-network:
+    driver: bridge
